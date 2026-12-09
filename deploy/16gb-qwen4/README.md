@@ -1,35 +1,78 @@
-# Basalt v0.6.2+QoL-072 for Qwen4-35B-A3B (16 GB Blackwell)
+# Basalt v0.6.2+QoL-072 — Qwen4-35B-A3B (16 GB Blackwell)
 
-An isolated maintenance branch of [jesdga95/basalt](https://github.com/jesdga95/basalt) combining **`v0.6.2` (`6f472f6`)** with **9 `v0.7.1` QoL backports** and **12 `v0.7.2` bug-fix & QoL backports** (`3fd5abe3e`), preserving `v0.6.2`'s full single-card decode throughput (`516.2 t/s` mean on `N=332`) on the **46.2 GB RadixArk NVFP4 + Q8_0 PLE** pack while keeping `864K` (`884,736`) `int8` KV, GPU dynamic vision, and zero lossy flags.
+> **TL;DR:** `516.2 tok/s` average decode (`N=332`), `864K` (`884,736`) `int8` KV context, `81.7%` tool calling (`BFCL v4`), GPU vision, zero lossy flags — on a 16 GB RTX 5070 Ti (`13.5 GiB` VRAM + `5.9 GiB` RAM).
 
-## Why this branch exists
-Upstream `v0.7.0`–`v0.7.2` introduced a ~9–13% decode regression (`450.5–470.0 t/s` vs `515.8 t/s`) on packs with `Q6_K`/`Q8_0` dense projections and `BF16` hyper-connections (see upstream `#1587`), while the smaller `34.4 GB` `IQ4_NL` PLE pack loses 4–7 pp on `bfcl_v4` tool calling (`75.8–79.2%` vs `81.7–83.3%`). This branch backports safe `serve/` and host-side fixes without touching the `v0.6.2` decode kernels.
+- **Engine:** `v0.6.2` (`6f472f6`) + **9 `v0.7.1` QoL** + **12 `v0.7.2` bug-fix/QoL backports** (`1,929` unit tests PASS)
+- **Pack:** [`omkardamame/Qwen4-35B-A3B-RadixArk-NVFP4-Basalt`](https://huggingface.co/omkardamame/Qwen4-35B-A3B-RadixArk-NVFP4-Basalt) (`46.2 GB`, SHA-256 `ee4d78e1dddf6905fb0426b62c3d8fc91a5ff3e64a0a642cd7dbeffa0507aee6`)
 
-## Artifact & Pack Details
-- **Pack:** `Qwen4-35B-A3B-RadixArk-NVFP4.basalt` (`46,176,597,864` bytes / `43.0 GiB`)
-- **SHA-256:** `ee4d78e1dddf6905fb0426b62c3d8fc91a5ff3e64a0a642cd7dbeffa0507aee6`
-- **Composition:** Calibrated NVFP4 routed experts (`RadixArk/Qwen4-35B-A3B-NVFP4`), `Q6_K`/`Q8_0` dense projections, `BF16` hyper-connections, `21.8 GB` `Q8_0` PLE n-gram table (`--ple-io direct`, 0 VRAM / 0 RAM), bundled DFlash 2 (`--spec 8 --suffix-draft 2`) + MTP drafter, and BF16 vision tower.
-- **License & Attribution:** Basalt engine code is MIT (`jesdga95/basalt`). `Qwen/Qwen4-35B-A3B` is Apache-2.0. `RadixArk/Qwen4-35B-A3B-Dflash2` omits a `LICENSE` file on Hugging Face; credit goes to Qwen, RadixArk, and `jesdga95/basalt`.
+---
 
-## Verified Benchmarks (RTX 5070 Ti 16 GB, 30 GiB RAM, `--kv int8 --max-context 884736 --spec 8 --suffix-draft 2 --vision dynamic --ple-row-cache 4194304 --conversation-cache-mib 1024 --conversation-cache-disk-mib 0 --vram-reserve-mib 384 --max-running 1`)
+## Quick Start (5 Steps)
 
-- **Python unit tests (`serve/tests`):** `1,929` passed, `0` failed.
-- **Stage 2 (`N=332`, `0` HTTP errors):**
-
-| Engine + Pack | Total (`N=332`) | `bfcl_v4` (`120`) | Mean Decode (`tg`) | Mean DFlash Acc | `820K` `pp` / `tg` | `12MP` Vision |
-|---|---:|---:|---:|---:|---:|---|
-| **`basalt-062-qol-072` + RadixArk (`46.2 GB`)** | **255/332 (76.8%)** | **98/120 (81.7%)** | **516.2 t/s** | 80.2% | 5,695 / 133.1 t/s | PASS |
-| `basalt-062-qol` + RadixArk (`46.2 GB`, control) | 258/332 (77.7%) | 99/120 (82.5%) | 515.8 t/s | 79.9% | 5,696 / 133.0 t/s | 8,903 pp (PASS) |
-| Upstream `v0.7.2` + RadixArk (`46.2 GB`) | 257/332 (77.4%) | 95/120 (79.2%) | 470.0 t/s (`-8.9%`) | 80.6% | 8,979 / 148.2 t/s | 10,893 pp (PASS) |
-| Upstream `v0.7.2` + `09bc931b` (`34.4 GB` NVFP4) | 252/332 (75.9%) | 91/120 (75.8%) | 518.9 t/s | 80.4% | 11,688 / 150.5 t/s | 16,651 pp (PASS) |
-| Upstream `v0.7.2` + `70435cde` (`61.9 GB` MXFP8) | — (S1 only) | — | 75–225 t/s (S1) | — | 2,021 / 22.1 t/s | 4,497 pp (PASS) |
-
-## Build & Run
-
+### 1. Clone & Build
 ```bash
+git clone https://github.com/omkardamame/basalt-062-qol-072.git
+cd basalt-062-qol-072
 export PATH=/usr/local/cuda/bin:$PATH
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="qwen4exp;inkling2"
 cmake --build build -j4
 ```
 
-Copy `deploy/16gb-qwen4/basalt_presets.example.json` and `deploy/16gb-qwen4/basalt.service.example`, update the pack/cache/API-key paths, and start `basalt serve`.
+### 2. Python Environment (`basalt serve` wrapper)
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+### 3. Download & Verify Pack (`46.2 GB`)
+```bash
+.venv/bin/pip install huggingface_hub
+.venv/bin/hf download omkardamame/Qwen4-35B-A3B-RadixArk-NVFP4-Basalt Qwen4-35B-A3B-RadixArk-NVFP4.basalt --local-dir ./models
+echo "ee4d78e1dddf6905fb0426b62c3d8fc91a5ff3e64a0a642cd7dbeffa0507aee6  ./models/Qwen4-35B-A3B-RadixArk-NVFP4.basalt" | sha256sum -c -
+```
+
+### 4. Configure
+```bash
+cp deploy/16gb-qwen4/basalt_presets.example.json basalt_presets.json
+```
+Edit `basalt_presets.json`:
+- Set `"model"` to the absolute path of `./models/Qwen4-35B-A3B-RadixArk-NVFP4.basalt`.
+- Set `"expert-profile-save"` to a writable path (e.g. `~/.cache/basalt/qwen4.prof`), or remove that key.
+
+### 5. Run & Verify
+```bash
+./bin/basalt serve --config ./basalt_presets.json --python ./.venv/bin/python3
+```
+Check health in another terminal:
+```bash
+curl -s http://127.0.0.1:8080/health
+```
+*(Optional systemd unit template: `deploy/16gb-qwen4/basalt.service.example`.)*
+
+---
+
+## Why This Setup?
+
+- **Why `v0.6.2+QoL-072` over upstream `v0.7.0–v0.7.2`:** Upstream `v0.7.x` loses ~9–13% decode speed (`442–470 tok/s` vs `516 tok/s`) on packs with `Q6_K` dense weights and `BF16` hyper-connections (upstream `#1587`). This fork keeps `v0.6.2` decode kernels untouched while backporting safe `v0.7.1`/`v0.7.2` fixes.
+- **Why `46.2 GB` RadixArk over `34.4 GB` NVFP4:** Shrinking to `34.4 GB` compresses the 20.5B n-gram table (PLE) to 4.5-bit (`IQ4_NL`) and hyper-connections to `FP8`, dropping `BFCL v4` tool calling by 3.3–7.5 pp (`75.8–79.2%` vs `81.7–83.3%`).
+
+---
+
+## Verified Benchmarks (RTX 5070 Ti 16 GB, `N=332`, `temperature=0`, `0` HTTP errors)
+
+| Setup (Engine + Pack) | Overall (`N=332`) | Tool Calling (`BFCL v4`) | Coding (`LiveCodeBench v6`) | Math (`AIME 2025`) | Avg Decode |
+|---|---:|---:|---:|---:|---:|
+| **Basalt v0.6.2+QoL-072 + RadixArk (46.2 GB, This Repo)** | **255/332 (76.8%)** | **98/120 (81.7%)** | 13/30 (43.3%) | 25/30 (83.3%) | **516.2 tok/s** |
+| Basalt v0.6.2+QoL + RadixArk (46.2 GB, Prior Baseline) | 258/332 (77.7%) | 99/120 (82.5%) | 13/30 (43.3%) | 26/30 (86.7%) | 515.8 tok/s |
+| Basalt v0.6.2+QoL + `aktor-lab` Pack B-Q6K (46.2 GB) | 256/332 (77.1%) | 98/120 (81.7%) | 12/30 (40.0%) | 22/30 (73.3%) | 512.7 tok/s |
+| Upstream v0.7.2 + RadixArk (46.2 GB) | 257/332 (77.4%) | 95/120 (79.2%) | **16/30 (53.3%)** | 25/30 (83.3%) | 470.0 tok/s |
+| Upstream v0.7.2 + Official NVFP4 (34.4 GB) | 252/332 (75.9%) | 91/120 (75.8%) | 14/30 (46.7%) | **27/30 (90.0%)** | **518.9 tok/s** |
+
+- **Long-context (`820K` fill):** `5,695 tok/s` prefill, `133.1 tok/s` decode (`PASS`).
+- **12 MP Vision:** `PASS`.
+- **Reasoning effort A/B (`high` vs `xhigh`, `N=76`):** Tied at `53/76 (69.7%)`.
+
+## Licenses & Attribution
+- **Basalt engine:** MIT (`jesdga95/basalt`)
+- **Base model:** Apache-2.0 (`Qwen/Qwen4-35B-A3B`)
+- **NVFP4 & DFlash 2 weights:** `RadixArk/Qwen4-35B-A3B-NVFP4` & `RadixArk/Qwen4-35B-A3B-Dflash2` (`Dflash2` omits a `LICENSE` file on Hugging Face)
