@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "engine": {
+    "conversation-cache-disk-mib": 0,
+    "conversation-cache-mib": 1024,
+    "vram-reserve-mib": 384,
+    "conversation-cache-eviction": "value"
+  },
+  "models": [
+    {
+      "alias": "qwen4-35b-a3b",
+      "model": "/path/to/models/Qwen4-35B-A3B-RadixArk-NVFP4.basalt",
+      "kv": "int8",
+      "max-context": 884736,
+      "spec": 8,
+      "suffix-draft": 2,
+      "vision": "dynamic",
+      "ple-row-cache": 4194304,
+      "expert-profile-save": "/var/cache/basalt/qwen4.prof",
+      "fit-max-tokens": true,
+      "max-running": 1
+    }
+  ],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8080
+  }
+}

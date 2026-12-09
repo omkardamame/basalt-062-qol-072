@@ -77,8 +77,39 @@ function spark(a, max) {
 function miniChart(a, color, fill, shown) {
   const max = nice(Math.max(40, num(shown) ? shown : 0, ...a.filter(num)));
   const y = v => 100 - 3 - Math.min(v, max) / max * 90;
-  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${baseLine}`
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" data-max="${max}">${baseLine}`
     + lines(a, y).map(p => area(p, fill) + poly(p, `stroke="${color}" stroke-width="1.6"`)).join("") + `</svg><span class="tk">${tick(max)}</span>`;
+}
+// hover on a hero chart: a guide line, a dot and "412 tok/s · 23 s ago" at the sample under the pointer (mouse or touch). The
+// chart is redrawn on every poll, so the pointer's position is kept on the container and the overlay is put back after each draw.
+function hoverChart(el, a) {
+  el._a = a;
+  const paint = () => {
+    let g = el.querySelector(".hv");
+    const svg = el.querySelector("svg"), i = el._i;
+    if (i == null || !svg) { if (g) g.remove(); return; }
+    const v = a[i], max = +svg.dataset.max, x = i / (a.length - 1) * 100, ago = a.length - 1 - i;
+    if (!g) { g = document.createElement("div"); g.className = "hv"; g.innerHTML = `<i></i><b></b><span></span>`; el.append(g); }
+    g.style.left = `calc((100% - 34px) * ${x / 100})`;
+    g.classList.toggle("flip", x > 60);
+    g.classList.toggle("off", v == null);
+    g.children[1].style.top = v == null ? "" : `${100 - 3 - Math.min(v, max) / max * 90}%`;
+    text(g.children[2], v == null ? `idle · ${ago} s ago` : `${fmt(v)} tok/s · ${ago ? `${ago} s ago` : "now"}`);
+  };
+  el._paint = paint;
+  if (!el._hover) {
+    el._hover = true;
+    const at = e => {
+      const svg = el.querySelector("svg"); if (!svg) return;
+      const r = svg.getBoundingClientRect(), n = el._a.length;
+      el._i = clamp(Math.round((e.clientX - r.left) / r.width * (n - 1)), 0, n - 1);
+      el._paint();
+    };
+    el.addEventListener("pointerdown", at);
+    el.addEventListener("pointermove", at);
+    for (const t of ["pointerleave", "pointercancel"]) el.addEventListener(t, () => { el._i = null; el._paint(); });
+  }
+  paint();
 }
 
 /* ---- top bar ---- */
@@ -149,6 +180,7 @@ function drawHero(live, hist, reqs, best, slots, total) {
   $("#dec-v").classList.toggle("idle", !liveDec);
   $("#dec-v").style.color = liveDec ? heatAt(Math.max(.56, clamp(dec / heatTop(best.decode && best.decode.tok_s, dec), 0, 1))) : "";
   html($("#dec-chart"), miniChart(tail(hist.tok_s), liveDec ? "var(--accent)" : "var(--fg-2)", liveDec ? "rgba(255,122,61,.14)" : "rgba(154,164,173,.08)", dec));
+  hoverChart($("#dec-chart"), tail(hist.tok_s));
   const bd = best.decode, bp = bestRead(best, reqs), conv = M.conversation;
   const act = slots.filter(x => x.is_processing).length;
   text($("#dec-sub"), total > 1 ? `${total} slots · ${act ? `${act} busy` : "idle"}` : act ? "1 slot · busy" : "1 slot · idle");
@@ -166,6 +198,7 @@ function drawHero(live, hist, reqs, best, slots, total) {
   $("#pre-v").style.color = livePre ? heatAt(Math.max(.56, clamp(pre / heatTop(bp && bp.tok_s, pre), 0, 1))) : "";
   const pa = tail(hist.prefill_tok_s_mean).map(v => v > 0 ? v : v === 0 ? 0 : null);
   html($("#pre-chart"), miniChart(pa, livePre ? "var(--accent)" : "var(--fg-2)", "rgba(154,164,173,.08)", pre));
+  hoverChart($("#pre-chart"), pa);
   const lp = r && num(r.prompt_tokens) ? `${fmt(r.prompt_tokens)} tok${num(r.prompt_ms) ? ` in ${(r.prompt_ms / 1000).toFixed(2)} s` : ""}` : "";
   const hit = r && r.prompt_tokens > 0 && num(r.reused) ? Math.round(r.reused / r.prompt_tokens * 100) : null;
   text($("#pre-sub"), lp ? `last prompt ${lp}${hit != null ? ` · ${hit}% cached` : ""}` : "");
@@ -247,7 +280,7 @@ function drawExperts(eng, r, peers) {
   const peer = r && num(r.pcie_share) ? r.pcie_share : null, hit = resident ? 1 : r && num(r.hit_rate) ? r.hit_rate : null;
   const spill = eng.spill, ssd = spill ? (r && num(r.ssd_share) ? r.ssd_share : hit == null ? null : 0) : 0;
   const tiers = [["VRAM", T_VRAM, hit == null ? null : hit * (1 - (peer || 0)), "t0"]];
-  if (peer != null) tiers.push([peers > 1 ? `Peer cards ×${peers}` : "Peer card", T_PEER, peer, "t1"]);
+  if (peer != null) tiers.push([peers > 1 ? `Peer cards ×${peers}` : peers === 1 ? "Peer card" : "Over PCIe", T_PEER, peer, "t1"]);
   tiers.push(["CPU · RAM", T_CPU, hit == null ? null : Math.max(0, (1 - hit) * (1 - (peer || 0)) - (ssd || 0)), "t2"]);
   if (spill) tiers.push(["SSD", T_SSD, ssd, "t3"]);
   $(".exp").classList.toggle("spill", !!spill);
@@ -299,7 +332,7 @@ function drawTabs(live, reqs, slots, total, G) {
   const n = live.queued || 0, active = slots.filter(s => s.is_processing).length;
   // while a slot runs, busy over all; otherwise the slot count, in grey
   const T = [["req", "Requests", n ? `${n} queued` : reqs.length ? String(reqs.length) : "", n ? "hot" : ""],
-    ["slots", "Slots", active ? `${active}/${total}` : `${total} slot${total === 1 ? "" : "s"}`, active ? "hot" : ""],
+    ["slots", "Slots", active ? (total > 1 ? `${active} of ${total}` : "1 active") : total > 1 ? "" : "1 slot", active ? "hot" : ""],
     ["hw", "Hardware", G.length ? `${G.length} GPU${G.length === 1 ? "" : "s"}` : "", ""],
     ["logs", "Logs", warnCount ? `${warnCount} warn` : logCount ? fmt(logCount) : "", warnCount ? "warn" : ""]];
   html($("#tabs"), T.map(t => `<button type="button" role="tab" data-t="${t[0]}" aria-selected="${t[0] === tab}">`
@@ -446,9 +479,13 @@ function slotsDown(total) {
     + `<section><h4>Context</h4><div class="big"><b>-</b></div><div class="vis">${seg([])}</div></section></div></article>`;
   return `<div class="sdown"><div class="scards n${n}">${Array.from({ length: n }, (_, k) => card(k)).join("")}</div></div>`;
 }
-function drawSlots(slots, series, reqs, total) {
+// with many slots only the busy ones and those that ran in the last 60 s are listed, the rest being idle capacity
+function drawSlots(all, allSeries, reqs, total) {
+  const slots = all.filter((s, k) => total <= 4 || s.is_processing || allSeries[k].some(x => x > 0)), series = [];
+  all.forEach((s, k) => { series[s.id] = allSeries[k]; });
   const n = slots.length;
-  if (!n) return html($("#p-slots"), slotsDown(total));
+  if (!all.length) return html($("#p-slots"), slotsDown(total));
+  if (!n) return html($("#p-slots"), `<div class="sidle"><b>No slots in use</b><span>${total} slots available. Busy and recent ones are listed here.</span></div>`);
   if (n > 4) return html($("#p-slots"), slotRows(slots, series));
   // the strips' axis covers each card's number too, so an idle strip's axis is not under it
   const shown = slots.map(s => s.is_processing ? s.tok_s : (mine(reqs, s)[0] || {}).decode_tok_s).filter(num);
@@ -642,7 +679,7 @@ function drawHw(hw, st, hist, eng) {
 }
 
 /* ---- several models: the picker names the model and choosing an unloaded one loads it; Unload beside the name ---- */
-const WORD = { loaded: "Loaded", unloaded: "Load", loading: "Loading", failed: "Failed" };
+const WORD = { loaded: "Loaded", unloaded: "Load", loading: "Loading", failed: "Failed", starting: "Checking" };
 const rowWord = m => m.asleep && m.status.value === "loaded" ? "Asleep" : WORD[m.status.value] || m.status.value;
 function setPicker(open) {
   const root = $("#models");
@@ -712,7 +749,7 @@ function drawModels(models, shown) {
   root.hidden = !many; $("#model").hidden = many;
   if (!many) return;
   if (!root.firstElementChild) buildPicker(root);
-  const busy = models.some(m => m.status.value === "loading") || !!pending;
+  const busy = models.some(m => m.status.value === "loading" || m.status.value === "starting") || !!pending;
   const name = (models.find(m => m.status.value === "loading") || {}).id || shown || "";
   text(root.firstElementChild.firstElementChild, name);
   const pop = root.querySelector(".pop"), sig = models.map(m => `${m.id}|${rowWord(m)}`).join() + "|" + name + "|" + busy;
@@ -721,11 +758,11 @@ function drawModels(models, shown) {
   const focused = pop.contains(document.activeElement) ? document.activeElement.dataset.v : null;
   pop.replaceChildren(...models.map(m => {
     const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitemradio");
-    const v = m.status.value, go = v === "unloaded" || v === "failed" || (v === "loaded" && !!m.asleep);
+    const v = m.status.value, go = v === "unloaded" || (v === "failed" && !m.status.error) || (v === "loaded" && !!m.asleep);
     b.className = go ? "opt go" : "opt"; b.dataset.v = m.id; b.disabled = busy;
     b.setAttribute("aria-checked", String(m.id === name));
     const n = document.createElement("b"), w = document.createElement("span");
-    n.textContent = m.id; w.textContent = rowWord(m);
+    n.textContent = m.id; w.textContent = rowWord(m); if (m.status.error) b.title = m.status.error;
     b.append(n, w);
     return b;
   }));
@@ -812,12 +849,15 @@ function draw() {
   const name = (live.state || "idle")[0].toUpperCase() + (live.state || "idle").slice(1);
   const ld = live.state === "loading" ? live.load || {} : null, weights = ld && ld.kind !== "wake";
   const models = M.models || [];
+  // the start-up checks run while the page is up: how far they are, and the models they refused
+  const up = M.startup && M.startup.state === "starting" ? M.startup : null, refused = (M.startup && M.startup.failed) || [];
   const none = models.length > 0 && !models.some(m => (m.status.value === "loaded" && m.parked_mib == null) || m.status.value === "loading");
   const [sw, swTip] = stateWord(live, name);
-  $("#state").title = swTip;
+  $("#state").title = refused.length ? refused.map(f => `${f.model}: ${f.error}`).join("\n") : swTip;
   if (failed && Date.now() > failed.until) failed = null;
   if (failed) { setState("error", failed.text); $("#state").title = failed.text; }
   else if (pending && pending.path === "v1/load") setState("loading", ACT["v1/load"][0]);
+  else if (up) setState("loading", `Checking models · ${up.checked} of ${up.total}`);
   else setState(live.state || "idle", weights ? "Loading" : ld ? "Waking up" : live.queued > 0 ? `${name} · ${live.queued} queued` : none ? models.some(m => m.status.value === "failed") ? "Load failed" : "No model" : sw);
   const pct = weights && num(ld.percent) ? ld.percent : null;
   text($("#pct"), pct === null ? "" : `${pct}%`); $("#pct").hidden = pct === null;

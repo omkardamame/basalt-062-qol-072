@@ -1,0 +1,17 @@
+[Unit]
+Description=Basalt LLM Server (Qwen4-35B-A3B 16GB Blackwell)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=basalt
+WorkingDirectory=/opt/basalt
+Environment=PATH=/opt/basalt-venv/bin:/usr/local/cuda/bin:/usr/bin:/bin
+ExecStart=/opt/basalt/bin/basalt serve --config /etc/basalt/basalt_presets.json --api-key-file /etc/basalt/api-key
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

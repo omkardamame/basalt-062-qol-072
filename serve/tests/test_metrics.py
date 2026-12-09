@@ -76,7 +76,7 @@ class Http(unittest.TestCase):
         code, m = self.call("/metrics")
         self.assertEqual(code, 200)
         self.assertEqual(set(m), {"engine", "live", "requests", "best", "totals", "conversation", "experts_map", "hardware", "hardware_static",
-                                 "history", "models", "swap"})
+                                 "history", "gaps", "models", "swap"})
         self.assertEqual(m["best"], {})
         self.assertEqual((m["engine"]["model"], m["engine"]["max_context"]), (self.svc.model, 16384))
         self.assertEqual((m["engine"]["version"], m["engine"]["kv"], m["engine"]["expert_slots"]), ("1.2.3", "fp8", 100))
@@ -118,6 +118,17 @@ class Http(unittest.TestCase):
         js = (TEMPLATE.parent / "web/app.js").read_text(encoding="utf-8")
         self.assertIn("eng.expert_slots >= eng.expert_total", js)
         self.assertIn("All in VRAM", js)
+
+    def test_prefill_tok_s_mean_drops_to_zero_when_live_req_starts_decoding(self):
+        self.engine.prefill_tok_s_mean = 8544.7
+        self.svc.status.update(busy=True, first_token=None)
+        self.svc.live_reqs[1] = ({"busy": True, "first_token": None}, None)
+        self.assertEqual(self.svc._prefill_tok_s_mean(), 8544.7)
+        # Streaming/parallel path sets first_token on live_reqs[rid], leaving outer status.first_token None
+        self.svc.live_reqs[1] = ({"busy": True, "first_token": 123.4}, None)
+        self.assertEqual(self.svc._prefill_tok_s_mean(), 0.0)
+        self.svc.live_reqs.clear()
+        self.svc.status.update(busy=False, first_token=None)
 
     def test_the_context_stays_through_a_restart(self):
         self.engine.max_context, self.engine.known_ctx = 0, 16384    # a start under way: no READY yet
