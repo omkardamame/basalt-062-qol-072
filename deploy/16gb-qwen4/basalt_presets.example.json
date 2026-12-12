@@ -2,8 +2,8 @@
   "version": 2,
   "engine": {
     "conversation-cache-disk-mib": 0,
-    "conversation-cache-mib": 1024,
-    "vram-reserve-mib": 384,
+    "conversation-cache-mib": 2048,
+    "vram-reserve-mib": 192,
     "conversation-cache-eviction": "value"
   },
   "models": [
@@ -23,6 +23,7 @@
   ],
   "server": {
     "host": "127.0.0.1",
-    "port": 8080
+    "port": 8080,
+    "health-loading": 503
   }
 }

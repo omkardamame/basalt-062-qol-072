@@ -76,3 +76,15 @@ curl -s http://127.0.0.1:8080/health
 - **Basalt engine:** MIT (`jesdga95/basalt`)
 - **Base model:** Apache-2.0 (`Qwen/Qwen4-35B-A3B`)
 - **NVFP4 & DFlash 2 weights:** `RadixArk/Qwen4-35B-A3B-NVFP4` & `RadixArk/Qwen4-35B-A3B-Dflash2` (`Dflash2` omits a `LICENSE` file on Hugging Face)
+
+## 2026-12-12 Update (`v0.6.2+QoL-073` + CUDA 13.5.1 + `PR #2366` & `PR #2362`)
+
+- **7 `v0.7.3` agentic/tool/health backports:** `#1795` non-strict `additionalProperties` anti-loop fix, XML tool grammar fixes (`99ce33fdf`, `aa9651e3f`), Responses cut-off tool call & `allowed_tools` (`2ffd71e11`, `bfda9142f`), `//` config comments (`e77dcdc48`), `--health-loading 503` (`e4c59959f`).
+- **2 unmerged perf PRs backported:** `PR #2366` (fixes off-by-one so `--suffix-draft` skips the DFlash 2 GPU launch on `--spec 8`, bit-identical greedy SHA) + `PR #2362` (retries short expert-cache regrow after deep-context KV shrink).
+- **16 GB headless tuning:** `vram-reserve-mib: 192` (down from `384`), `conversation-cache-mib: 2048`, `health-loading: 503`, `Swap: 0B`, systemd `OOMScoreAdjust=-900`, `Nice=-10`, `LimitMEMLOCK=infinity`.
+- **Verified gains on RTX 5070 Ti 16 GB (CUDA 13.5.1, `int8` KV, zero lossy flags):**
+  - `code_fresh`: `411.9 → 455.8 t/s` (`+10.5%`), `math_xhigh`: `551.3 → 575.3 t/s` (`+4.4%`)
+  - Long-context decode: `128K` `228.7 → 243.7 t/s` (`+6.6%`), `256K` `219.4 → 234.5 t/s` (`+6.9%`), `384K` `191.8 → 202.8–233.5 t/s` (`+5.7% to +21.8%`), `512K` `175.5 → 188.2 t/s` (`+7.2%`), `820K` needle (`PEREGRINE-9`) + 12MP vision PASS with `0` OOM.
+  - Interleaved `PR #2366 + #2362` A/B/A: `suffix_edit` `589.4 → 595.5 t/s` (peak `604.6`, bit-exact SHA), blended agentic prompt `350.6 → 360.6 t/s` (`+2.8%`).
+  - Quality gate: Stage 2 `N=332` `255/332 (76.8%, p=1.000)`, `bfcl_v4` A/B `98/120 (81.7%)` vs `94/120 (78.3%)` on `062-qol-072`.
+  - Upstream `v0.7.3` (`int8` & `nvfp4` KV) benchmarked and rejected (`#1587` still open; `062-qol` leads by `+8% to +44%` decode across `0K–384K`).

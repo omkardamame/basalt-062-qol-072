@@ -4,6 +4,11 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+OOMScoreAdjust=-900
+LimitMEMLOCK=infinity
+Nice=-10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
 Type=simple
 User=basalt
 WorkingDirectory=/opt/basalt

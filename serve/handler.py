@@ -600,10 +600,20 @@ def make_handler(target: Service | Router):
                                             "startup": router.registry.status()}, {"Retry-After": str(RETRY_AFTER_S)})
                 shown = router.shown()
                 load = shown.load_progress()
-                self._json(200, {"status": "ok", "max_context": shown.engine.max_context, "model": shown.model,
-                                 "images": shown.vision is not None, "api_key": bool(shared.api_key),
-                                 "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt",
-                                 "percent": load.get("percent") if load else None, "swap": router.swap_status()})
+                body = {"status": "ok", "max_context": shown.engine.max_context, "model": shown.model,
+                        "images": shown.vision is not None, "api_key": bool(shared.api_key),
+                        "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt",
+                        "percent": load.get("percent") if load else None, "swap": router.swap_status()}
+                if shown.loading and getattr(shared, "health_loading_503", False):
+                    # --health-loading 503: a proxy in front takes any 200 as ready; this is the load, in the shape it reads
+                    pct = body["percent"]
+                    message = {"ngram": "loading the n-gram table", "wake": "waking the model"}.get(
+                        (load or {}).get("kind"), "loading the model's weights")
+                    return self._json(503, {**body, "status": "loading",
+                                            "progress": pct / 100.0 if isinstance(pct, (int, float)) else None,
+                                            "message": message},
+                                      {"Retry-After": str(RETRY_AFTER_S)})
+                self._json(200, body)
             elif path == "/status":
                 if not self._authorized():                  # it shows the last answer's tail
                     return
@@ -1198,8 +1208,9 @@ def make_handler(target: Service | Router):
             responses_api.check_request(req)
             messages = responses_api.input_messages(req)
             tools, names, skipped = responses_api.request_tools(req)
+            tools, choice = responses_api.allowed_tool_choice(req.get("tool_choice"), tools, names)
             try:
-                tools, force = forced_call(req.get("tool_choice"), tools, self.svc.dialect.forced_opening)
+                tools, force = forced_call(choice, tools, self.svc.dialect.forced_opening)
             except ValueError as e:
                 raise ResponsesError(str(e), "tool_choice") from None
             kw = responses_api.template_kwargs(req)
@@ -1213,7 +1224,7 @@ def make_handler(target: Service | Router):
                 raise ResponsesError(str(e).replace("response_format", "text.format"), "text.format") from None
             try:
                 req[GRAMMAR_KEY] = self._explicit_grammar(req, self.svc.grammar_for(
-                    tools, req.get("tool_choice"), req.get("tools"), responses_api.text_format(req)))
+                    tools, choice, req.get("tools"), responses_api.text_format(req)))
             except ValueError as e:
                 raise ResponsesError(str(e), "grammar") from None
             noted = self.svc.__dict__.setdefault("hosted_tools_noted", set())   # once per tool (bounded)

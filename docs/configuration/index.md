@@ -19,7 +19,8 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 - **Engine flags** (`bin/basalt --help`): context, KV, expert cache, prefill, speculation. Given like any flag; the server passes them
   on in order and asks the engine which it accepts.
 
-A config file is one JSON object. `models` lists the models; `engine` applies to every model that takes it; `server` is shared:
+A config file is one JSON object. Outside a quoted string, `//` starts a comment that runs to the end of the line.
+`models` lists the models; `engine` applies to every model that takes it; `server` is shared:
 
 ```json
 { "version": 2, "models": [{ "model": "model.basalt", "kv": "int8" }],
@@ -71,6 +72,7 @@ Command line `--name`; the Where column says which config block takes it.
 | `min-free-vram-mib` | entry | integer | off | Load an unloaded model only when this much VRAM is free; else 503. |
 | `grammar` | entry | switch (`--no-grammar`) | on | Hold tool calls and JSON formats (`json_object`, `json_schema`) to their schema inside the engine. Without it, other JSON formats are refused with 400. |
 | `max-payload-mib` | server | MiB | `256` | Largest request body the server reads; a bigger one gets a 413. |
+| `health-loading` | server | `200` or `503` | `200` | The answer of `GET /health` while a model loads (the start-up load, a swap, a wake): `200` answers 200 with `"loaded": false` and the load's percent; `503` answers 503 with the same fields plus `progress` (0..1) and `message`, for a proxy in front that takes any 200 as ready. |
 | `debug` | server | switch | off | One log line per request, and the raw model text. |
 | `request-lines` | server | switch | off | Echo the per-request summary on stdout. |
 | `temperature`, `top-p`, `top-k`, `min-p`, `presence-penalty`, `frequency-penalty`, `repetition-penalty`, `penalty-last-n`, `seed` | entry | number (`top-k`, `penalty-last-n`, `seed`: integer) | the model file's `sampling`, else the engine's | Default for a request that leaves the field out. See [sampling](sampling.md). |
@@ -80,6 +82,12 @@ Command line `--name`; the Where column says which config block takes it.
 | `thinking-max-codeblocks` | entry | integer | `0` | End thinking once it completes this many fenced code blocks (` ``` `); `0` turns it off (e.g. `6` to `8`). |
 | `answer-room` | entry | `auto` or integer | `auto` | Output tokens kept for closing the thinking and the answer: `auto`, or a fixed number (`0`: none). See [sampling](sampling.md#thinking). |
 | `config` | command line | path | none | The config file. Command line only. |
+
+### Allowed tools in Responses requests
+
+`/v1/responses` accepts `tool_choice` with `type: "allowed_tools"` and `mode: "auto"` or `"required"`.
+List names and types of function or custom tools declared in the same request. For a tool in a
+namespace, supply its `namespace` alongside its `name`. The server offers only these tools to the model.
 
 ## Model and GPUs
 

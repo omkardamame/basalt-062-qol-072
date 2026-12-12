@@ -107,9 +107,23 @@ void QfnEngine::slot_kv_trim(int b, int64_t positions) {
 
 // the cache maps its tail again where the cells left room
 void QfnEngine::room_take() {
+    if (!regrow_due_) {
+        if (!regrow_short_ || --regrow_wait_ > 0) return;
+        regrow_wait_ = kRegrowRetryRounds;
+        if (!reading_.empty()) return;
+        for (const PfPart& p : pf_parts)
+            if (!p.lent.empty()) return;
+    }
     std::string e;
-    if (regrow_due_ && !cache_regrow(e)) basalt::log::warn("basalt serve", "%s", e.c_str());
+    const bool ok = cache_regrow(e);
+    if (!ok) basalt::log::warn("basalt serve", "%s", e.c_str());
     regrow_due_ = false;
+    const bool was_short = regrow_short_;
+    regrow_short_ = !multi_gpu && ok && xcache.segmented() && xcache.slots() < xcache.full_slots();
+    if (regrow_short_ && (!was_short || regrow_wait_ <= 0)) regrow_wait_ = kRegrowRetryRounds;
+    if (was_short && !regrow_short_)
+        basalt::log::info("basalt serve", "elastic KV: the expert cache is whole again after a deferred regrow (%lld slots)",
+                          (long long) xcache.slots());
 }
 
 uint64_t QfnEngine::slot_room_wanted(int b, int64_t positions) {

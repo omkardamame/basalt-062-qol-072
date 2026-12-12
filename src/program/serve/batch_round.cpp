@@ -300,7 +300,7 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
     if (w.want > 0 && sl.sfx && lone_round) {
         const int k = sl.sfx->propose(s.max_window() - 1, sl.sbuf);
         const int m = sl.sfx->last_match();
-        if (m >= 2 * basalt::spec::SuffixDrafter::LONG_ORDER && k >= basalt::spec::SuffixDrafter::LONG_ORDER && bpolicy->lookup_rate(m) >= 0.90)
+        if (m >= 2 * basalt::spec::SuffixDrafter::LONG_ORDER && k >= basalt::spec::SuffixDrafter::fill_tokens(s.max_window()) && bpolicy->lookup_rate(m) >= 0.90)
             w.want = 0;
     }
     w.drafting = false;
